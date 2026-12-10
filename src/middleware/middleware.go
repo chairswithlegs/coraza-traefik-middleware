@@ -24,6 +24,11 @@ func PanicMiddleware(next http.Handler) http.Handler {
 // ProxyHeaderMiddleware processes X-Forwarded-* headers from Traefik
 func ProxyHeaderMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Work on a copy: net/http frames the response from the original
+		// request's method, so rewriting it in place (e.g. to HEAD) would
+		// leave the response to Traefik's GET without a Content-Length.
+		r = r.Clone(r.Context())
+
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			// X-Forwarded-For can contain multiple IPs: "client, proxy1, proxy2"
 			// Take the first one (leftmost) as the original client IP
