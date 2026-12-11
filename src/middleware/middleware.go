@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -50,8 +51,22 @@ func ProxyHeaderMiddleware(next http.Handler) http.Handler {
 			r.URL.Host = host
 		}
 
+		// Traefik sends the original request URI here: path AND query string
+		// (req.URL.RequestURI()). It must be parsed, not copied into URL.Path,
+		// or the "?" is escaped as part of the path and the WAF never sees the
+		// query arguments (ARGS_GET). If it can't be parsed, refuse the request
+		// rather than inspect something other than what the backend will get.
 		if uri := r.Header.Get("X-Forwarded-Uri"); uri != "" {
-			r.URL.Path = uri
+			u, err := url.ParseRequestURI(uri)
+			if err != nil {
+				slog.Warn("Rejecting request with unparseable X-Forwarded-Uri", "error", err)
+				http.Error(w, "Bad Request", http.StatusBadRequest)
+				return
+			}
+			r.URL.Path = u.Path
+			r.URL.RawPath = u.RawPath
+			r.URL.RawQuery = u.RawQuery
+			r.RequestURI = uri
 		}
 
 		if method := r.Header.Get("X-Forwarded-Method"); method != "" {

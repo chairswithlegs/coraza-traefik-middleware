@@ -83,6 +83,24 @@ func TestRequestBlockedByWAF(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, resp.StatusCode, "path traversal via query should be blocked by WAF (403)")
 }
 
+// Payloads only CRS's ARGS rules catch, so this fails if the query string is
+// lost between Traefik's forwardAuth and the WAF (path traversal above is also
+// caught by URI-level rules, so it doesn't prove the query was parsed).
+func TestQueryArgsInspectedByWAF(t *testing.T) {
+	for name, query := range map[string]string{
+		"SQL injection":     "id=1%20OR%201%3D1--",
+		"command injection": "cmd=%3Bcat%20%2Fetc%2Fpasswd",
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(baseURLTraefik + "/?" + query)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			assert.Equal(t, http.StatusForbidden, resp.StatusCode, "query-string attack should be blocked by WAF (403)")
+		})
+	}
+}
+
 func TestBypassRoute(t *testing.T) {
 	req, err := http.NewRequest("GET", baseURLTraefik+"/?file=../../etc/passwd", nil)
 	require.NoError(t, err)
