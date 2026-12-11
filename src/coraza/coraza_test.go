@@ -119,3 +119,46 @@ func TestProxyHeaderIntegrationWithWAF(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, resp.StatusCode, "WAF should block malicious request from real client IP")
 	})
 }
+
+// Traefik's forwardAuth calls the WAF at its configured address (no path, no
+// query) and passes the original request line in X-Forwarded-Method and
+// X-Forwarded-Uri.
+func TestForwardAuthQueryInspection(t *testing.T) {
+	tempDir := t.TempDir()
+	auditLogProcessor := audit.NewLogProcessor(audit.AuditLogProcessorOptions{
+		AuditLogPath: path.Join(tempDir, "audit.log"),
+	})
+	t.Setenv("DIRECTIVES", mockDirectives)
+	server := httptest.NewServer(NewCorazaWAFHandler(auditLogProcessor))
+	defer server.Close()
+
+	forwardAuth := func(t *testing.T, uri string) int {
+		req, err := http.NewRequest("GET", server.URL, nil)
+		assert.NoError(t, err)
+		req.Header.Set("X-Forwarded-Method", "GET")
+		req.Header.Set("X-Forwarded-Proto", "https")
+		req.Header.Set("X-Forwarded-Host", "app.example.com")
+		req.Header.Set("X-Forwarded-Uri", uri)
+		req.Header.Set("X-Forwarded-For", "203.0.113.195")
+		resp, err := http.DefaultClient.Do(req)
+		assert.NoError(t, err)
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	attacks := map[string]string{
+		"SQL injection":     "/search?id=1%20OR%201%3D1--",
+		"SQL union":         "/search?q=1%27%20UNION%20SELECT%20password%20FROM%20users--",
+		"command injection": "/run?cmd=%3Bcat%20%2Fetc%2Fpasswd",
+		"SSRF to metadata":  "/fetch?url=http%3A%2F%2F169.254.169.254%2Flatest%2Fmeta-data%2F",
+	}
+	for name, uri := range attacks {
+		t.Run("blocks "+name, func(t *testing.T) {
+			assert.Equal(t, http.StatusForbidden, forwardAuth(t, uri))
+		})
+	}
+
+	t.Run("allows a clean query", func(t *testing.T) {
+		assert.Equal(t, http.StatusOK, forwardAuth(t, "/api/v1/timelines/home?limit=20&max_id=01HXYZ"))
+	})
+}

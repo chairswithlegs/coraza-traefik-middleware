@@ -153,6 +153,55 @@ func TestProxyHeaderMiddleware(t *testing.T) {
 		assert.Equal(t, "/new-path", capturedRequest.URL.Path, "Should update URL path from X-Forwarded-Uri")
 	})
 
+	t.Run("Should split X-Forwarded-Uri into path and query", func(t *testing.T) {
+		// forwardAuth calls the WAF at its own address; the original URI is only in the header.
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("X-Forwarded-Uri", "/search?q=1%27%20OR%201%3D1--&page=2")
+
+		w := httptest.NewRecorder()
+		middleware.ServeHTTP(w, req)
+
+		assert.Equal(t, "/search", capturedRequest.URL.Path, "Query string must not end up in the path")
+		assert.Equal(t, "q=1%27%20OR%201%3D1--&page=2", capturedRequest.URL.RawQuery)
+		assert.Equal(t, "1' OR 1=1--", capturedRequest.URL.Query().Get("q"))
+		assert.Equal(t, "/search?q=1%27%20OR%201%3D1--&page=2", capturedRequest.URL.RequestURI())
+	})
+
+	t.Run("Should replace the auth request's own query", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/?stale=1", nil)
+		req.Header.Set("X-Forwarded-Uri", "/path")
+
+		w := httptest.NewRecorder()
+		middleware.ServeHTTP(w, req)
+
+		assert.Equal(t, "/path", capturedRequest.URL.Path)
+		assert.Equal(t, "", capturedRequest.URL.RawQuery)
+	})
+
+	t.Run("Should keep encoded path characters", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("X-Forwarded-Uri", "/files/a%2Fb?x=1")
+
+		w := httptest.NewRecorder()
+		middleware.ServeHTTP(w, req)
+
+		assert.Equal(t, "/files/a/b", capturedRequest.URL.Path)
+		assert.Equal(t, "/files/a%2Fb", capturedRequest.URL.EscapedPath(), "Should inspect the path as the client sent it")
+		assert.Equal(t, "x=1", capturedRequest.URL.RawQuery)
+	})
+
+	t.Run("Should reject an unparseable X-Forwarded-Uri", func(t *testing.T) {
+		capturedRequest = nil
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("X-Forwarded-Uri", "not a request uri")
+
+		w := httptest.NewRecorder()
+		middleware.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Nil(t, capturedRequest, "Should not reach the WAF")
+	})
+
 	t.Run("Should handle method header", func(t *testing.T) {
 		req := httptest.NewRequest("GET", "/test", nil)
 		req.Header.Set("X-Forwarded-Method", "POST")
