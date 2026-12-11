@@ -1,9 +1,11 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -211,4 +213,28 @@ func TestProxyHeaderMiddleware(t *testing.T) {
 
 		assert.Equal(t, "POST", capturedRequest.Method, "Should update method from X-Forwarded-Method")
 	})
+}
+
+func TestProxyHeaderMiddlewareForwardedHeadOverGet(t *testing.T) {
+	var method string
+	server := httptest.NewServer(ProxyHeaderMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		w.WriteHeader(http.StatusOK)
+	})))
+	defer server.Close()
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, server.URL, nil)
+	assert.NoError(t, err)
+	req.Header.Set("X-Forwarded-Method", http.MethodHead)
+
+	resp, err := client.Do(req)
+	assert.NoError(t, err)
+	defer resp.Body.Close()
+
+	_, err = io.ReadAll(resp.Body)
+	assert.NoError(t, err, "the response to the GET must be complete, not left open")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, int64(0), resp.ContentLength)
+	assert.Equal(t, http.MethodHead, method, "the handler must still see the forwarded method")
 }
