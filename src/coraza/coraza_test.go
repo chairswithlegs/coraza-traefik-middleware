@@ -122,8 +122,7 @@ func TestProxyHeaderIntegrationWithWAF(t *testing.T) {
 
 // Traefik's forwardAuth calls the WAF at its configured address (no path, no
 // query) and passes the original request line in X-Forwarded-Method and
-// X-Forwarded-Uri. Query-string attacks must be caught in that form, not only
-// when they are in the WAF request's own URL.
+// X-Forwarded-Uri.
 func TestForwardAuthQueryInspection(t *testing.T) {
 	tempDir := t.TempDir()
 	auditLogProcessor := audit.NewLogProcessor(audit.AuditLogProcessorOptions{
@@ -147,7 +146,6 @@ func TestForwardAuthQueryInspection(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	// Each of these passed the WAF before X-Forwarded-Uri was parsed.
 	attacks := map[string]string{
 		"SQL injection":     "/search?id=1%20OR%201%3D1--",
 		"SQL union":         "/search?q=1%27%20UNION%20SELECT%20password%20FROM%20users--",
