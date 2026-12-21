@@ -13,7 +13,7 @@
 
 ## Requirements
 
-- **Go 1.25+** for building and unit tests.
+- **Go 1.26+** for building and unit tests.
 - **Docker & Docker Compose** for running the stack and integration tests.
 
 ## Configuration
