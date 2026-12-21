@@ -16,7 +16,7 @@ SecDebugLogLevel 3
 Include @coraza.conf-recommended
 SecDefaultAction phase:1,log,auditlog,pass
 SecDefaultAction phase:2,log,auditlog,pass
-SecAction id:900990,phase:1,pass,t:none,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.17.1',setvar:tx.crs_setup_version=4171
+SecAction id:900990,phase:1,pass,t:none,nolog,tag:'OWASP_CRS',ver:'OWASP_CRS/4.23.0',setvar:tx.crs_setup_version=4230
 Include @owasp_crs/*.conf
 SecRuleEngine On`
 
